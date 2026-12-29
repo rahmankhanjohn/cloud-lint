@@ -23,12 +23,12 @@ jobs:
           python-version: ${{ matrix.python }}
 
       - name: Install
-        run: pip install -e .[dev]
+        run: pip install -e .
 
       - name: Smoke test CLI
         run: |
           cloud-lint --help
           cloud-lint all . || true   # no suite tools installed: should still exit 0 (missing = warning)
 
-      - name: Tests
-        run: pytest -v
+      - name: Tests (unittest, bare-clone compatible)
+        run: python -m unittest discover -p "test_*.py" -v

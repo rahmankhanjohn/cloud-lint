@@ -25,7 +25,8 @@ classifiers = [
 dependencies = []  # zero runtime dependencies — orchestrator only
 
 [project.optional-dependencies]
-dev = ["pytest>=8"]
+# tests run on stdlib unittest; no dev dependencies
+dev = []
 
 [project.scripts]
 cloud-lint = "cloud_lint.cli:main"
