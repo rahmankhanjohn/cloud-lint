@@ -58,7 +58,14 @@ cloud-lint all .                  # everything, current repo
 cloud-lint gitops manifests/      # one check, one path
 cloud-lint portability infra/ --check --verbose   # extra args pass through
 cloud-lint all . --json | jq      # CI-friendly output
+cloud-lint all . --only gitops,portability  # fast pre-merge gate
+cloud-lint all . --exclude schema          # run all except schema
 ```
+
+The mutually exclusive `--only` and `--exclude` options select checks for the
+`all` command. Use the comma-separated names from the checks table above.
+Only selected checks appear in the report and summary; invalid names or an
+empty selection are usage errors (exit code `2`).
 
 Exit codes: `0` clean (missing tools don't fail the run), `1` at least one
 check failed or errored. Wire it into CI as a gate or run it pre-merge.

@@ -119,9 +119,24 @@ def main(argv: list[str] | None = None) -> int:
         "--check", dest="extra", action="append", default=[],
         help="extra argument passed through to the underlying tool (repeatable)",
     )
+    selection = parser.add_mutually_exclusive_group()
+    selection.add_argument("--only", metavar="CHECKS", help="comma-separated checks to run with 'all'")
+    selection.add_argument("--exclude", metavar="CHECKS", help="comma-separated checks to skip with 'all'")
     ns = parser.parse_args(argv)
 
     names = list(CHECKS.keys()) if ns.check == "all" else [ns.check]
+    if ns.only is not None or ns.exclude is not None:
+        flag, value = ("--only", ns.only) if ns.only is not None else ("--exclude", ns.exclude)
+        if ns.check != "all":
+            parser.error(f"{flag} requires the 'all' command")
+        selected = {part.strip() for part in value.split(",")}
+        unknown = selected - CHECKS.keys()
+        if unknown:
+            parser.error(f"{flag}: unknown check(s): {', '.join(repr(n) for n in sorted(unknown))}; "
+                         f"choose from: {', '.join(CHECKS)}")
+        names = [name for name in names if (name in selected) == (flag == "--only")]
+        if not names:
+            parser.error(f"{flag}: no checks selected")
     args = [ns.path, *ns.extra]
 
     results = [run_check(n, args) for n in names]
