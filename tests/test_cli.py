@@ -5,6 +5,9 @@ in a bare clone — no pytest required. This matches the zero-dependency house s
 of the companion tools and the tool-table checker.
 """
 
+import contextlib
+import io
+import json
 import os
 import sys
 import tempfile
@@ -75,6 +78,57 @@ class RunCheckTests(unittest.TestCase):
 
 
 class MainTests(unittest.TestCase):
+    def test_only_runs_requested_checks_in_suite_order(self):
+        def fake(name, args):
+            return CheckResult(name, cli.CHECKS[name][0], "pass")
+        out = io.StringIO()
+        with mock.patch.object(cli, "run_check", side_effect=fake) as run, contextlib.redirect_stdout(out):
+            rc = cli.main(["all", "target", "--only", "portability, gitops,gitops", "--json"])
+        self.assertEqual(rc, 0)
+        self.assertEqual(run.call_args_list, [mock.call("gitops", ["target"]), mock.call("portability", ["target"])])
+        payload, summary = out.getvalue().strip().rsplit("\n", 1)
+        self.assertEqual([row["check"] for row in json.loads(payload)], ["gitops", "portability"])
+        self.assertEqual(summary, "cloud-lint: 2/2 checks passed")
+
+    def test_exclude_omits_check_and_preserves_failure_missing_semantics(self):
+        def fake(name, args):
+            status = "fail" if name == "tags" else "missing"
+            return CheckResult(name, cli.CHECKS[name][0], status)
+        out = io.StringIO()
+        with mock.patch.object(cli, "run_check", side_effect=fake) as run, contextlib.redirect_stdout(out):
+            rc = cli.main(["all", ".", "--exclude", "gitops,portability", "--json"])
+        self.assertEqual(rc, 1)
+        self.assertEqual([call.args[0] for call in run.call_args_list], ["tags", "schema", "boundaries"])
+        payload, summary = out.getvalue().strip().rsplit("\n", 1)
+        self.assertEqual([row["check"] for row in json.loads(payload)], ["tags", "schema", "boundaries"])
+        self.assertEqual(summary, "cloud-lint: 0/3 checks passed | 2 not installed | FAILED: tags")
+
+    def test_invalid_filters_do_not_run_any_checks(self):
+        cases = [
+            (["all", "--only", "gitops", "--exclude", "tags"], "not allowed"),
+            (["all", "--only", "unknown"], "unknown check"),
+            (["all", "--exclude", "tags,"], "unknown check"),
+            (["all", "--only", ""], "unknown check"),
+            (["gitops", "--only", "gitops"], "requires the 'all' command"),
+            (["all", "--exclude", ",".join(cli.CHECKS)], "no checks selected"),
+        ]
+        for argv, message in cases:
+            with self.subTest(argv=argv):
+                err = io.StringIO()
+                with mock.patch.object(cli, "run_check") as run, contextlib.redirect_stderr(err):
+                    with self.assertRaises(SystemExit) as exc:
+                        cli.main(argv)
+                self.assertEqual(exc.exception.code, 2)
+                run.assert_not_called()
+                self.assertIn(message, err.getvalue())
+
+    def test_unfiltered_all_and_single_preserve_defaults(self):
+        for argv, expected in [(["all"], list(cli.CHECKS)), (["gitops"], ["gitops"])]:
+            with self.subTest(argv=argv):
+                with mock.patch.object(cli, "run_check", side_effect=lambda n, a: CheckResult(n, cli.CHECKS[n][0], "missing")) as run, contextlib.redirect_stdout(io.StringIO()):
+                    self.assertEqual(cli.main(argv), 0)
+                self.assertEqual([call.args[0] for call in run.call_args_list], expected)
+
     def test_exit_code_reflects_failures(self):
         fake = [
             CheckResult("gitops", "gitops-check", "pass"),
